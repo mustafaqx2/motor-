@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مفتاح النور</title>
+<style>
+  body { margin:0; min-height:100vh; display:flex; flex-direction:column; align-items:center;
+         justify-content:center; gap:16px; background:#0f1d24; color:#e6eff1; font-family:system-ui, sans-serif; }
+  button { width:min(80vw,300px); padding:24px; border:0; border-radius:18px; font-size:1.6rem; font-weight:700; cursor:pointer; }
+  button:active { transform:scale(.97); }
+  #on { background:#f2b63c; color:#14262e; }
+  #off { background:#31515e; color:#fff; }
+  #start { background:#3cc4bc; color:#14262e; }
+  input { width:80px; padding:10px; font-size:1.4rem; text-align:center; border-radius:10px; border:0; }
+  #countdown { font-size:2.5rem; font-weight:700; margin:0; direction:ltr; }
+  .leds { display:flex; gap:48px; }
+  .leds div { display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .led { width:44px; height:44px; border-radius:50%; opacity:.2; }
+  #green { background:#22e06b; }
+  #red { background:#ff3b3b; }
+  #green.lit { opacity:1; box-shadow:0 0 24px #22e06b; }
+  #red.lit { opacity:1; box-shadow:0 0 24px #ff3b3b; }
+</style>
+</head>
+<body>
+  <h1>مفتاح النور</h1>
+
+  <div class="leds">
+    <div><span class="led" id="green"></span>تشغيل</div>
+    <div><span class="led" id="red"></span>إطفاء</div>
+  </div>
+
+  <button id="on">تشغيل</button>
+  <button id="off">إطفاء</button>
+
+  <div>
+    <label>ساعات <input type="number" id="hours" min="0" value="0"></label>
+    <label>دقائق <input type="number" id="minutes" min="0" value="20"></label>
+  </div>
+  <button id="start">تشغيل بمؤقت</button>
+
+  <p id="countdown"></p>
+  <p id="status">جاهز</p>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { initializeFirestore, doc, setDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  const app = initializeApp({
+    apiKey: "AIzaSyD6IZdHtcFmSODSJff8hbYr--YWAxgPNKc",
+    authDomain: "esp32-ae730.firebaseapp.com",
+    projectId: "esp32-ae730",
+    appId: "1:961205887619:web:3f1b1081dd49b19189b1b6"
+  });
+  const db = initializeFirestore(app, { experimentalForceLongPolling: true });
+  const servoDoc = doc(db, "servo", "control");
+
+  const $ = id => document.getElementById(id);
+  let last = null;    // last command from Firestore
+  let endTime = 0;
+
+  async function send(on, minutes = 0) {
+    $("status").textContent = "جارٍ الإرسال…";
+    try {
+      await setDoc(servoDoc, { on, minutes, time: serverTimestamp() });
+      $("status").textContent = "تم إرسال الأمر";
+    } catch (err) {
+      $("status").textContent = "تعذر الإرسال: " + err.message;
+    }
+  }
+
+  $("on").onclick = () => send(true);
+  $("off").onclick = () => send(false);
+  $("start").onclick = () => {
+    const total = Math.floor(Number($("hours").value) * 60 + Number($("minutes").value));
+    if (total < 1) { $("status").textContent = "اختر مدة أولًا"; return; }
+    send(true, total);
+  };
+
+  onSnapshot(servoDoc, snap => {
+    last = snap.data({ serverTimestamps: "estimate" }) || null;
+    endTime = last && last.on && last.minutes > 0 && last.time
+      ? last.time.toMillis() + last.minutes * 60000 : 0;
+    update();
+  });
+
+  function update() {
+    const left = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
+    const two = n => String(n).padStart(2, "0");
+    $("countdown").textContent = left
+      ? `${two(Math.floor(left / 3600))}:${two(Math.floor(left / 60) % 60)}:${two(left % 60)}`
+      : "";
+
+    const timerDone = endTime > 0 && left === 0;
+    const isOn = last !== null && last.on && !timerDone;
+    $("green").classList.toggle("lit", isOn);
+    $("red").classList.toggle("lit", last !== null && !isOn);
+  }
+  setInterval(update, 1000);
+</script>
+</body>
+</html>
